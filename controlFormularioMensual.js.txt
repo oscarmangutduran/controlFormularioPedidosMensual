@@ -1,0 +1,31 @@
+function controlarFormularioMensual() {
+  // 👉 ID del formulario (no cambia)
+  var form = FormApp.openById('1Zqmd9x88V0z_WgU38lfeaMHY66KaErWB5R4gZ0AKI8M');
+  
+  // Obtener la fecha actual
+  var ahora = new Date();
+  var dia = ahora.getDate();
+  
+  // Configuración del rango de días activos
+  var diaInicio = 2;
+  var diaFin = 8;
+  
+  // Mensajes personalizados
+  var msgCerrado = "⏳ Este formulario solo está disponible del 2 al 8 de cada mes. Por favor, inténtalo dentro de esas fechas.";
+  var msgAbierto = ""; // puedes dejarlo vacío o poner un mensaje
+  
+  // Control de apertura/cierre
+  if (dia >= diaInicio && dia <= diaFin) {
+    if (!form.isAcceptingResponses()) {
+      form.setAcceptingResponses(true);
+      form.setCustomClosedFormMessage(msgAbierto);
+      Logger.log("✅ Formulario ABIERTO — Día " + dia + " del mes");
+    }
+  } else {
+    if (form.isAcceptingResponses()) {
+      form.setAcceptingResponses(false);
+      form.setCustomClosedFormMessage(msgCerrado);
+      Logger.log("🚫 Formulario CERRADO — Día " + dia + " del mes");
+    }
+  }
+}

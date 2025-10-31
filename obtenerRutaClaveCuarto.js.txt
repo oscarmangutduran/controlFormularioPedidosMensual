@@ -1,0 +1,118 @@
+function actualizarRutaCodigoSituacionFuzzy() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // --- Configuración ---
+  var hojaRespuestas = ss.getSheetByName("Respuestas de formulario 1");
+  var hojaRutas = ss.getSheetByName("RUTAS");
+  var hojaCentros = ss.getSheetByName("CENTROS");
+
+  if (!hojaRespuestas || !hojaRutas || !hojaCentros) {
+    SpreadsheetApp.getUi().alert("No se encontraron las hojas indicadas.");
+    return;
+  }
+
+  var datosRespuestas = hojaRespuestas.getRange(2, 1, hojaRespuestas.getLastRow()-1, hojaRespuestas.getLastColumn()).getValues();
+  var datosRutas = hojaRutas.getRange(2,1,hojaRutas.getLastRow()-1,hojaRutas.getLastColumn()).getValues();
+  var datosCentros = hojaCentros.getRange(2,1,hojaCentros.getLastRow()-1,hojaCentros.getLastColumn()).getValues();
+
+  // --- Funciones auxiliares ---
+  function normalizeText(s){
+    if(!s) return "";
+    var t = s.toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    t = t.toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+    return t;
+  }
+
+  function levenshtein(a,b){
+    if(a===b) return 0;
+    var la=a.length, lb=b.length;
+    if(la===0) return lb;
+    if(lb===0) return la;
+    var v0=new Array(lb+1), v1=new Array(lb+1);
+    for(var j=0;j<=lb;j++) v0[j]=j;
+    for(var i=0;i<la;i++){
+      v1[0]=i+1;
+      for(var j=0;j<lb;j++){
+        var cost=(a[i]===b[j]?0:1);
+        v1[j+1]=Math.min(v1[j]+1,v0[j+1]+1,v0[j]+cost);
+      }
+      var tmp=v0; v0=v1; v1=tmp;
+    }
+    return v0[lb];
+  }
+
+  // --- Preprocesar centros: nombre normalizado, código y situación ---
+  var centros = datosCentros.map(function(row){
+    return { 
+      normName: normalizeText(row[0]), 
+      codigo: row[1], 
+      situacion: row[2] 
+    };
+  });
+
+  // --- Preprocesar rutas: nombre normalizado y número de ruta ---
+  var rutas = datosRutas.map(function(row){
+    return {
+      normName: normalizeText(row[1]), // columna B = nombre de ruta
+      ruta: row[0] // columna A = número de ruta
+    };
+  });
+
+  // --- Loop principal ---
+  for(var i=0;i<datosRespuestas.length;i++){
+    var centroResp = normalizeText(datosRespuestas[i][3]); // columna D = centro de trabajo
+    var rutaAsignada="", codigoAsignado="", situacionAsignada="";
+
+    // Buscar mejor coincidencia de centro
+    var bestScore=-1, bestCentro=null;
+    for(var j=0;j<centros.length;j++){
+      var cent = centros[j];
+      var score;
+      if(cent.normName === centroResp) score=1;
+      else if(cent.normName.includes(centroResp) || centroResp.includes(cent.normName)) score=0.95;
+      else {
+        var dist = levenshtein(centroResp,cent.normName);
+        score = 1 - dist/Math.max(centroResp.length,cent.normName.length);
+        if(score<0) score=0;
+      }
+      if(score>bestScore){
+        bestScore=score;
+        bestCentro=cent;
+      }
+    }
+
+    if(bestCentro){
+      codigoAsignado = bestCentro.codigo || "";
+      situacionAsignada = bestCentro.situacion || "";
+    }
+
+    // Buscar ruta correspondiente (coincidencia por nombre de centro)
+    var bestRutaScore=-1, bestRuta=null;
+    for(var k=0;k<rutas.length;k++){
+      var r = rutas[k];
+      var scoreRuta = 0;
+      if(r.normName===centroResp) scoreRuta=1;
+      else if(r.normName.includes(centroResp) || centroResp.includes(r.normName)) scoreRuta=0.95;
+      else {
+        var distRuta = levenshtein(centroResp,r.normName);
+        scoreRuta = 1 - distRuta/Math.max(centroResp.length,r.normName.length);
+        if(scoreRuta<0) scoreRuta=0;
+      }
+      if(scoreRuta>bestRutaScore){
+        bestRutaScore=scoreRuta;
+        bestRuta=r;
+      }
+    }
+    if(bestRuta) rutaAsignada = bestRuta.ruta;
+
+    // Asignar a la fila en hoja
+    datosRespuestas[i][15] = rutaAsignada;     // columna P = Ruta
+    datosRespuestas[i][16] = codigoAsignado;  // columna Q = Código
+    datosRespuestas[i][17] = situacionAsignada; // columna R = Situación
+  }
+
+  // Escribir todo de vuelta
+  hojaRespuestas.getRange(2,1,datosRespuestas.length,datosRespuestas[0].length).setValues(datosRespuestas);
+  SpreadsheetApp.flush();
+  SpreadsheetApp.getUi().alert("✅ Columnas P (Ruta), Q (Código) y R (Situación) actualizadas.");
+}
